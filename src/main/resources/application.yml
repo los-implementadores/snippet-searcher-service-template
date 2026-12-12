@@ -12,6 +12,11 @@ spring:
     url: ${DB_URL:jdbc:postgresql://localhost:${DB_PORT:5432}/template}
     username: ${DB_USER:template}
     password: ${DB_PASSWORD:template}
+  threads:
+    virtual:
+      # Each request runs on a virtual thread: one that waits (another service, a third-party API, a
+      # bounded wait) doesn't hold an operating system thread.
+      enabled: true
   jpa:
     open-in-view: false
     hibernate:
@@ -26,19 +31,42 @@ spring:
           issuer-uri: ${AUTH_ISSUER_URI}
           # Identifier of the Auth0 API: tokens issued for another API are rejected
           audiences: ${AUTH_AUDIENCE}
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      # The relay and the consumer share one scheduler thread: with Redis down, each poll gives up
+      # quickly instead of waiting the 60 s default.
+      timeout: 2s
   http:
-    client:
-      # Applies to every RestClient (see http/ServiceClientFactory). Without a read timeout, a
-      # service that hangs keeps this one's request threads waiting forever.
+    clients:
+      # Applies to every RestClient (see infrastructure/http/ServiceClientFactory). Without a read
+      # timeout, a service that hangs keeps this one's request threads waiting forever.
       connect-timeout: 2s
       read-timeout: 10s
+
+# Redis Streams, without a mediator (snippet-searcher-infra ADR-001): this service reads another
+# service's .out stream with its own consumer group, and publishes what happened to it to its own
+# stream. See messaging/ and the README. The names carry the service's name: init-service.sh
+# renames them.
+events:
+  enabled: ${EVENTS_ENABLED:true}
+  inbound-stream: ${EVENTS_INBOUND_STREAM:snippets.out}
+  outbound-stream: ${EVENTS_OUTBOUND_STREAM:template.out}
+  dead-letter-stream: ${EVENTS_DEAD_LETTER_STREAM:template.dead}
+  consumer-group: ${EVENTS_CONSUMER_GROUP:template}
+  # One name per replica (in Swarm, each container has its own hostname)
+  consumer-name: ${HOSTNAME:template}
+  retry-after: ${EVENTS_RETRY_AFTER:30s}
+  max-deliveries: ${EVENTS_MAX_DELIVERIES:5}
+  poll-interval-ms: ${EVENTS_POLL_INTERVAL_MS:500}
 
 cors:
   allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173}
 
 logging:
   pattern:
-    # Every line carries the request's correlation id and user (see observability/)
+    # Every line carries the request's correlation id and user (see infrastructure/observability/)
     correlation: "[%X{correlationId:-},%X{userId:-}] "
 
 management:

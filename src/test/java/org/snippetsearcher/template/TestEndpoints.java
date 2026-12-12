@@ -2,12 +2,12 @@ package org.snippetsearcher.template;
 
 import java.util.Map;
 import org.slf4j.MDC;
-import org.snippetsearcher.template.observability.CorrelationId;
-import org.snippetsearcher.template.observability.UserMdcFilter;
-import org.snippetsearcher.template.shared.BadRequestException;
-import org.snippetsearcher.template.shared.DownstreamServiceException;
-import org.snippetsearcher.template.shared.ForbiddenOperationException;
-import org.snippetsearcher.template.shared.ResourceNotFoundException;
+import org.snippetsearcher.template.core.shared.BadRequestException;
+import org.snippetsearcher.template.core.shared.DownstreamServiceException;
+import org.snippetsearcher.template.core.shared.ForbiddenOperationException;
+import org.snippetsearcher.template.core.shared.ResourceNotFoundException;
+import org.snippetsearcher.template.infrastructure.observability.CorrelationId;
+import org.snippetsearcher.template.infrastructure.observability.UserMdcFilter;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;

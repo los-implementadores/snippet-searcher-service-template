@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Turns a fresh copy of the template into a named service: renames the Java package
 # (org.snippetsearcher.template -> org.snippetsearcher.<name>), the Gradle project, the Spring
-# application, the database and the compose services. Run it once, right after creating the repo.
+# application, the database, the compose services, the New Relic app name and the Redis Streams
+# names (template.out, template.dead and the consumer group template). Run it once, right after
+# creating the repo.
 #
 #   ./scripts/init-service.sh permissions
 set -euo pipefail
@@ -27,8 +29,14 @@ done
 find src -name '*.java' -print0 |
   xargs -0 perl -pi -e "s/\borg\.snippetsearcher\.template\b/org.snippetsearcher.$name/g"
 
+# The Redis Streams names carry the service's name: the defaults of messaging/EventProperties
+# ("template.out", "template.dead" and the consumer group "template") and the tests that check them.
+find src -name '*.java' -print0 |
+  xargs -0 perl -pi -e "s/\"template(\.out|\.dead)?\"/\"$name\$1\"/g"
+
 perl -pi -e "s/\btemplate\b/$name/g" \
   settings.gradle.kts \
+  build.gradle.kts \
   src/main/resources/application.yml \
   src/test/resources/application-test.yml \
   docker-compose.yml \

@@ -3,7 +3,7 @@ plugins {
     checkstyle
     pmd
     jacoco
-    id("org.springframework.boot") version "3.5.16"
+    id("org.springframework.boot") version "4.1.3"
     id("io.spring.dependency-management") version "1.1.7"
     id("com.diffplug.spotless") version "7.2.1"
 }
@@ -13,7 +13,7 @@ version = "0.0.1-SNAPSHOT"
 
 java {
     toolchain {
-        languageVersion.set(JavaLanguageVersion.of(17))
+        languageVersion.set(JavaLanguageVersion.of(21))
     }
 }
 
@@ -29,23 +29,39 @@ val newRelic: Configuration by configurations.creating {
     isTransitive = false
 }
 
+val newRelicVersion = "9.5.0"
+
 dependencies {
-    implementation("org.springframework.boot:spring-boot-starter-web")
+    implementation("org.springframework.boot:spring-boot-starter-webmvc")
+    implementation("org.springframework.boot:spring-boot-starter-restclient")
     implementation("org.springframework.boot:spring-boot-starter-validation")
     implementation("org.springframework.boot:spring-boot-starter-data-jpa")
     implementation("org.springframework.boot:spring-boot-starter-security")
-    implementation("org.springframework.boot:spring-boot-starter-oauth2-resource-server")
+    implementation("org.springframework.boot:spring-boot-starter-security-oauth2-resource-server")
     implementation("org.springframework.boot:spring-boot-starter-actuator")
-    implementation("org.flywaydb:flyway-core")
+    implementation("org.springframework.boot:spring-boot-starter-flyway")
     implementation("org.flywaydb:flyway-database-postgresql")
+    // Redis Streams: reads another service's .out stream and publishes to this one's (messaging/)
+    implementation("org.springframework.boot:spring-boot-starter-data-redis")
+    // Distributed tracing across Redis Streams. Without the agent every call is a no-op.
+    implementation("com.newrelic.agent.java:newrelic-api:$newRelicVersion")
     runtimeOnly("org.postgresql:postgresql")
 
     testImplementation("org.springframework.boot:spring-boot-starter-test")
-    testImplementation("org.springframework.security:spring-security-test")
+    testImplementation("org.springframework.boot:spring-boot-starter-webmvc-test")
+    testImplementation("org.springframework.boot:spring-boot-starter-restclient-test")
+    testImplementation("org.springframework.boot:spring-boot-starter-security-test")
+    testImplementation("com.tngtech.archunit:archunit-junit5:1.5.1")
+    // A real Redis and a real Postgres for what H2 can't play: consumer groups, ON CONFLICT, SKIP
+    // LOCKED (see Containers in the tests). The rest of the tests keep H2.
+    testImplementation("org.springframework.boot:spring-boot-testcontainers")
+    testImplementation("org.testcontainers:testcontainers-junit-jupiter")
+    testImplementation("org.testcontainers:testcontainers-postgresql")
+    testImplementation("org.awaitility:awaitility")
     testRuntimeOnly("com.h2database:h2")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 
-    newRelic("com.newrelic.agent.java:newrelic-agent:9.5.0")
+    newRelic("com.newrelic.agent.java:newrelic-agent:$newRelicVersion")
 }
 
 checkstyle {
@@ -76,11 +92,46 @@ tasks.withType<Test> {
     finalizedBy(tasks.jacocoTestReport)
 }
 
+// Classes with no logic of their own, left out of the coverage report and the minimum: the Spring
+// Boot entry point, the @ConfigurationProperties records (*Properties: the values come from the
+// YAML) and SchedulingConfig (only annotations).
+val coverageExclusions =
+    listOf(
+        "org/snippetsearcher/template/Application.class",
+        "**/*Properties.class",
+        "**/SchedulingConfig.class",
+    )
+
+fun coveredClasses() = sourceSets.main.get().output.asFileTree.matching { exclude(coverageExclusions) }
+
 tasks.jacocoTestReport {
+    classDirectories.setFrom(coveredClasses())
     reports {
         xml.required.set(true)
         html.required.set(true)
     }
+}
+
+// Fails the build if coverage drops below the minimum, and says how much it got and how much was
+// required. The minimum goes up, never down: the same as printscript-service.
+tasks.jacocoTestCoverageVerification {
+    classDirectories.setFrom(coveredClasses())
+    violationRules {
+        rule {
+            limit {
+                counter = "LINE"
+                minimum = "0.85".toBigDecimal()
+            }
+            limit {
+                counter = "BRANCH"
+                minimum = "0.75".toBigDecimal()
+            }
+        }
+    }
+}
+
+tasks.check {
+    dependsOn(tasks.jacocoTestCoverageVerification)
 }
 
 // Fixed name so the Dockerfile doesn't depend on the project name or version.
